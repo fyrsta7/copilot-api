@@ -1,7 +1,18 @@
 import {
+  fetch as undiciFetch,
+  type RequestInit as UndiciRequestInit,
+} from "undici"
+
+import {
   UpstreamHeadersTimeoutError,
   UpstreamStreamInactivityTimeoutError,
 } from "~/lib/error"
+import {
+  createTimeoutDispatcher,
+  resolveUndiciTransportTimeouts,
+} from "~/lib/timeout-dispatcher"
+
+const initialGlobalFetch = globalThis.fetch
 
 export interface UpstreamHttpLifecycleOptions {
   clientSignal?: AbortSignal
@@ -18,10 +29,24 @@ export async function fetchUpstreamWithLifecycle(
   const lifecycle = createRequestLifecycle(options)
 
   try {
-    const response = await fetch(input, {
-      ...init,
-      signal: lifecycle.signal,
-    })
+    const shouldUseUndiciFetch =
+      typeof Bun === "undefined" && globalThis.fetch === initialGlobalFetch
+    const response =
+      shouldUseUndiciFetch ?
+        ((await undiciFetch(
+          input as unknown as Parameters<typeof undiciFetch>[0],
+          {
+            ...init,
+            signal: lifecycle.signal,
+            dispatcher: createTimeoutDispatcher(
+              resolveUndiciTransportTimeouts(options),
+            ),
+          } as unknown as UndiciRequestInit,
+        )) as unknown as Response)
+      : await fetch(input, {
+          ...init,
+          signal: lifecycle.signal,
+        })
     lifecycle.headersReceived()
     return createManagedResponse(response, lifecycle, options)
   } catch (error) {

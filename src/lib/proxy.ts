@@ -2,6 +2,9 @@ import consola from "consola"
 import { getProxyForUrl } from "proxy-from-env"
 import { Agent, ProxyAgent, setGlobalDispatcher, type Dispatcher } from "undici"
 
+import { getUpstreamTransportConfig } from "./config"
+import { resolveUndiciTransportTimeouts } from "./timeout-dispatcher"
+
 let proxyEnvDispatcher: Dispatcher | undefined
 
 export function getProxyEnvDispatcher(): Dispatcher | undefined {
@@ -10,7 +13,13 @@ export function getProxyEnvDispatcher(): Dispatcher | undefined {
 
 export function initProxyFromEnv(): void {
   try {
-    const direct = new Agent()
+    let agentOptions: { bodyTimeout: number; headersTimeout: number } | undefined
+    try {
+      agentOptions = resolveUndiciTransportTimeouts(getUpstreamTransportConfig())
+    } catch {
+      agentOptions = undefined
+    }
+    const direct = new Agent(agentOptions)
     const proxies = new Map<string, ProxyAgent>()
 
     // We only need a minimal dispatcher that implements `dispatch` at runtime.
@@ -38,7 +47,9 @@ export function initProxyFromEnv(): void {
           }
           let agent = proxies.get(proxyUrl)
           if (!agent) {
-            agent = new ProxyAgent(proxyUrl)
+            agent = new ProxyAgent(
+              agentOptions ? { uri: proxyUrl, ...agentOptions } : proxyUrl,
+            )
             proxies.set(proxyUrl, agent)
           }
           let label = proxyUrl
