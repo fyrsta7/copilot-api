@@ -141,6 +141,8 @@ export const handleResponses = async (c: Context) => {
       payload,
       publicModel,
       targetModel: payload.model,
+      defaultMaxOutputTokens:
+        selectedModel?.capabilities?.limits?.max_output_tokens,
       subagentMarker,
       requestId,
       sessionId: fallbackSessionId,

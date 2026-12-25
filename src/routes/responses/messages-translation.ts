@@ -131,7 +131,12 @@ interface ResponsesInputNormalization {
 
 export function translateResponsesToMessages(
   payload: ResponsesPayload,
-  options: { model: string; publicModel?: string; toolCallTips?: boolean },
+  options: {
+    model: string
+    publicModel?: string
+    defaultMaxOutputTokens?: number
+    toolCallTips?: boolean
+  },
 ): ResponsesToMessagesTranslation {
   const registry = createToolRegistry(payload)
   const normalized = normalizeResponsesInput(payload.input)
@@ -157,10 +162,16 @@ export function translateResponsesToMessages(
 
   const reasoningEffort = translateReasoningEffort(payload.reasoning?.effort)
   const metadataUserId = resolveMetadataUserId(payload)
+  const fallbackMaxTokens =
+    typeof options.defaultMaxOutputTokens === "number"
+    && Number.isFinite(options.defaultMaxOutputTokens)
+    && options.defaultMaxOutputTokens > 0 ?
+      options.defaultMaxOutputTokens
+    : 32_000
   const messagesPayload: AnthropicMessagesPayload = {
     model: options.model,
     messages,
-    max_tokens: Math.max(1, payload.max_output_tokens ?? 32_000),
+    max_tokens: Math.max(1, payload.max_output_tokens ?? fallbackMaxTokens),
     stream: payload.stream ?? false,
     temperature: payload.temperature ?? undefined,
     top_p: payload.top_p ?? undefined,

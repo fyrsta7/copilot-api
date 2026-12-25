@@ -37,6 +37,7 @@ export async function handleResponsesViaMessages(
     payload: ResponsesPayload
     publicModel: string
     targetModel: string
+    defaultMaxOutputTokens?: number
     subagentMarker?: SubagentMarker | null
     requestId?: string
     sessionId?: string
@@ -57,6 +58,7 @@ export async function handleResponsesViaMessages(
       {
         model: options.targetModel,
         publicModel: options.publicModel,
+        defaultMaxOutputTokens: options.defaultMaxOutputTokens,
         toolCallTips: shouldInjectMessagesToolCallTips(
           c.req.header("user-agent"),
           options.targetModel,
