@@ -308,13 +308,58 @@ export function resolveToolDescriptor(
   registry: MessagesToolRegistry,
   alias: string,
 ): MessagesToolDescriptor {
-  return (
-    registry.byAlias.get(alias) ?? {
-      alias,
-      kind: "function",
-      name: alias,
+  const exact = registry.byAlias.get(alias)
+  if (exact) return exact
+
+  if (typeof alias === "string" && alias.length > 0) {
+    const stripped = alias.replace(/^default_api:/u, "")
+    if (stripped !== alias) {
+      const byStripped = registry.byAlias.get(stripped)
+      if (byStripped) return byStripped
     }
-  )
+
+    const normalizedAlias =
+      stripped.includes(".") ?
+        stripped.replace(/\.([^.]+)$/u, "__$1").replaceAll(".", "_")
+      : stripped
+    if (normalizedAlias !== alias) {
+      const byNormalized = registry.byAlias.get(normalizedAlias)
+      if (byNormalized) return byNormalized
+    }
+
+    const sepIdx = stripped.lastIndexOf("__")
+    if (sepIdx > 0) {
+      const matched = findRegisteredDescriptorByName(
+        registry,
+        stripped.slice(sepIdx + 2),
+        stripped.slice(0, sepIdx),
+      )
+      if (matched) return matched
+    }
+
+    const dotIdx = stripped.lastIndexOf(".")
+    if (dotIdx > 0) {
+      const matched = findRegisteredDescriptorByName(
+        registry,
+        stripped.slice(dotIdx + 1),
+        stripped.slice(0, dotIdx),
+      )
+      if (matched) return matched
+    }
+
+    const uniqueByName = findRegisteredDescriptorByName(
+      registry,
+      stripped,
+      undefined,
+    )
+    if (uniqueByName) return uniqueByName
+  }
+
+  return {
+    alias,
+    kind: "function",
+    name: alias,
+  }
 }
 
 export function decodeCustomToolInput(input: unknown): string {
@@ -728,14 +773,37 @@ function translateInputToolCall(
   // Historical calls preserve conversation state; they do not define tools.
   const descriptor =
     registry.byOriginal.get(createOriginalToolKey(toolIdentity))
+    ?? findOriginalDescriptor(
+      registry,
+      kind,
+      toolIdentity.name,
+      toolIdentity.namespace,
+    )
+    ?? findRegisteredDescriptorByName(
+      registry,
+      toolIdentity.name,
+      toolIdentity.namespace,
+    )
+    ?? (toolIdentity.namespace === undefined ?
+      registry.byAlias.get(toolIdentity.name)
+    : undefined)
     ?? createMessagesToolDescriptor(toolIdentity, registry)
-  const input =
+  const rawInput =
     kind === "custom" ?
       { input: getStringField(item, "input") ?? "" }
     : parseFunctionArguments(
         getStringField(item, "arguments") ?? "{}",
         `${kind}_tool_call.arguments`,
       )
+  const input =
+    descriptor.kind === "custom" && typeof rawInput.input !== "string" ?
+      {
+        input:
+          typeof rawInput.code === "string" ?
+            rawInput.code
+          : JSON.stringify(rawInput),
+      }
+    : rawInput
   appendAssistantBlock(messages, {
     type: "tool_use",
     id: requireStringField(item, "call_id", `${kind}_tool_call`),
@@ -1205,6 +1273,37 @@ function findOriginalDescriptor(
       continue
     }
     matches.push(descriptor)
+  }
+  return (
+    matches.find((descriptor) => descriptor.namespace === undefined)
+    ?? (matches.length === 1 ? matches[0] : undefined)
+  )
+}
+
+function findRegisteredDescriptorByName(
+  registry: MessagesToolRegistry,
+  name: string,
+  namespace?: string,
+): MessagesToolDescriptor | undefined {
+  if (!name) return undefined
+  const normNs = namespace !== undefined ? namespace.replaceAll(".", "_") : undefined
+  const matches: Array<MessagesToolDescriptor> = []
+  for (const descriptor of registry.byOriginal.values()) {
+    if (descriptor.name !== name) continue
+    if (namespace !== undefined) {
+      if (
+        descriptor.namespace === namespace
+        || (descriptor.namespace !== undefined
+          && descriptor.namespace.replaceAll(".", "_") === normNs)
+      ) {
+        matches.push(descriptor)
+      }
+      continue
+    }
+    matches.push(descriptor)
+  }
+  if (namespace !== undefined) {
+    return matches.length === 1 ? matches[0] : undefined
   }
   return (
     matches.find((descriptor) => descriptor.namespace === undefined)
