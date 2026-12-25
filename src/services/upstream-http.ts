@@ -33,16 +33,13 @@ export async function fetchUpstreamWithLifecycle(
       typeof Bun === "undefined" && globalThis.fetch === initialGlobalFetch
     const response =
       shouldUseUndiciFetch ?
-        ((await undiciFetch(
-          input as unknown as Parameters<typeof undiciFetch>[0],
-          {
-            ...init,
-            signal: lifecycle.signal,
-            dispatcher: createTimeoutDispatcher(
-              resolveUndiciTransportTimeouts(options),
-            ),
-          } as unknown as UndiciRequestInit,
-        )) as unknown as Response)
+        ((await undiciFetch(input, {
+          ...init,
+          signal: lifecycle.signal,
+          dispatcher: createTimeoutDispatcher(
+            resolveUndiciTransportTimeouts(options),
+          ),
+        } as unknown as UndiciRequestInit)) as unknown as Response)
       : await fetch(input, {
           ...init,
           signal: lifecycle.signal,

@@ -163,9 +163,11 @@ export function translateResponsesToMessages(
   const reasoningEffort = translateReasoningEffort(payload.reasoning?.effort)
   const metadataUserId = resolveMetadataUserId(payload)
   const fallbackMaxTokens =
-    typeof options.defaultMaxOutputTokens === "number"
-    && Number.isFinite(options.defaultMaxOutputTokens)
-    && options.defaultMaxOutputTokens > 0 ?
+    (
+      typeof options.defaultMaxOutputTokens === "number"
+      && Number.isFinite(options.defaultMaxOutputTokens)
+      && options.defaultMaxOutputTokens > 0
+    ) ?
       options.defaultMaxOutputTokens
     : 32_000
   const messagesPayload: AnthropicMessagesPayload = {
@@ -1286,7 +1288,8 @@ function findRegisteredDescriptorByName(
   namespace?: string,
 ): MessagesToolDescriptor | undefined {
   if (!name) return undefined
-  const normNs = namespace !== undefined ? namespace.replaceAll(".", "_") : undefined
+  const normNs =
+    namespace !== undefined ? namespace.replaceAll(".", "_") : undefined
   const matches: Array<MessagesToolDescriptor> = []
   for (const descriptor of registry.byOriginal.values()) {
     if (descriptor.name !== name) continue

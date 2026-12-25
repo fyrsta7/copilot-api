@@ -13,9 +13,13 @@ export function getProxyEnvDispatcher(): Dispatcher | undefined {
 
 export function initProxyFromEnv(): void {
   try {
-    let agentOptions: { bodyTimeout: number; headersTimeout: number } | undefined
+    let agentOptions:
+      | { bodyTimeout: number; headersTimeout: number }
+      | undefined
     try {
-      agentOptions = resolveUndiciTransportTimeouts(getUpstreamTransportConfig())
+      agentOptions = resolveUndiciTransportTimeouts(
+        getUpstreamTransportConfig(),
+      )
     } catch {
       agentOptions = undefined
     }
