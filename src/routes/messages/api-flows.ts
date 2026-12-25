@@ -105,6 +105,7 @@ export interface FlowBaseOptions {
   sessionId?: string
   compactType?: CompactType
   usageEndpoint?: TokenUsageEndpoint
+  forceAgentInitiator?: boolean
 }
 
 interface ResponsesFlowOptions extends FlowBaseOptions {
@@ -155,6 +156,7 @@ export const handleWithChatCompletions = async (
       requestId,
       sessionId,
       compactType,
+      ...(options.forceAgentInitiator ? { forceAgentInitiator: true } : {}),
     },
   )
 
@@ -429,6 +431,7 @@ export const handleWithMessagesApi = async (
       requestId,
       sessionId,
       compactType,
+      ...(options.forceAgentInitiator ? { forceAgentInitiator: true } : {}),
     },
   )
 

@@ -79,6 +79,7 @@ import {
   stripWebSearchServerTool,
 } from "~/routes/messages/web-search/fulfill"
 import {
+  appendTrailingAssistantContinuationMessage,
   isClaudeAutoModelRequest,
   normalizeSystemMessages,
 } from "~/routes/messages/preprocess"
@@ -166,6 +167,7 @@ export async function handleProviderMessagesForProvider(
     normalizeSystemMessages(payload)
 
     applyModelDefaults(payload, modelConfig)
+    appendTrailingAssistantContinuationMessage(payload)
 
     if (effectiveType === "openai-responses") {
       if (hasWebSearchServerTool(payload)) {

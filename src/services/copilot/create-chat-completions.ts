@@ -28,6 +28,7 @@ export const createChatCompletions = async (
     requestId: string
     sessionId?: string
     compactType?: CompactType
+    forceAgentInitiator?: boolean
   },
 ) => {
   if (!state.copilotToken) throw new Error("Copilot token not found")
@@ -52,7 +53,8 @@ export const createChatCompletions = async (
   // Build headers and add x-initiator
   const headers: Record<string, string> = {
     ...copilotHeaders(state, options.requestId, enableVision),
-    "x-initiator": isAgentCall ? "agent" : "user",
+    "x-initiator":
+      isAgentCall || options.forceAgentInitiator ? "agent" : "user",
   }
 
   prepareInteractionHeaders(

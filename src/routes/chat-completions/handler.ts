@@ -53,6 +53,23 @@ export async function handleCompletion(c: Context) {
   const selectedModel = findEndpointModel(payload.model)
   payload.model = selectedModel?.id ?? payload.model
 
+  const lastMessage = payload.messages.at(-1)
+  const appendedContinuation =
+    payload.model.toLowerCase().includes("gemini")
+    && lastMessage?.role === "assistant"
+    && !(
+      Array.isArray(lastMessage.tool_calls) && lastMessage.tool_calls.length > 0
+    )
+  if (appendedContinuation) {
+    payload = {
+      ...payload,
+      messages: [
+        ...payload.messages,
+        { role: "user", content: "Please continue." },
+      ],
+    }
+  }
+
   if (
     isNullish(payload.max_tokens)
     && isNullish(payload.max_completion_tokens)
@@ -82,6 +99,7 @@ export async function handleCompletion(c: Context) {
     clientSignal: c.req.raw.signal,
     requestId,
     sessionId,
+    ...(appendedContinuation ? { forceAgentInitiator: true } : {}),
   })
 
   if (isNonStreaming(response)) {

@@ -980,3 +980,35 @@ export const prepareMessagesApiPayload = (
     }
   }
 }
+
+const CONTINUATION_USER_MESSAGE_TEXT = "Please continue."
+
+const needsTrailingAssistantContinuation = (model: string): boolean => {
+  const normalized = model.toLowerCase()
+  return normalized.includes("gemini") || normalized.includes("claude")
+}
+
+const hasAssistantToolUse = (
+  message: AnthropicMessagesPayload["messages"][number],
+): boolean =>
+  Array.isArray(message.content)
+  && message.content.some((block) => block.type === "tool_use")
+
+export const appendTrailingAssistantContinuationMessage = (
+  payload: AnthropicMessagesPayload,
+): boolean => {
+  const lastMessage = payload.messages.at(-1)
+  if (
+    !needsTrailingAssistantContinuation(payload.model)
+    || lastMessage?.role !== "assistant"
+    || hasAssistantToolUse(lastMessage)
+  ) {
+    return false
+  }
+
+  payload.messages.push({
+    role: "user",
+    content: [{ type: "text", text: CONTINUATION_USER_MESSAGE_TEXT }],
+  })
+  return true
+}

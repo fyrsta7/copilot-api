@@ -33,6 +33,7 @@ import {
   handleWithResponsesApi,
 } from "./api-flows"
 import {
+  appendTrailingAssistantContinuationMessage,
   applyLastMessageCacheControl,
   getCompactType,
   getLastMessageContentCacheControl,
@@ -192,6 +193,10 @@ export async function handleCompletionPayload(
 
   const selectedModel = findEndpointModel(anthropicPayload.model)
   anthropicPayload.model = selectedModel?.id ?? anthropicPayload.model
+  const appendedContinuation =
+    appendTrailingAssistantContinuationMessage(anthropicPayload)
+  const continuationOptions =
+    appendedContinuation ? { forceAgentInitiator: true } : {}
 
   if (shouldUseMessagesApi(selectedModel)) {
     return await messagesFlowHandlers.handleWithMessagesApi(
@@ -206,6 +211,7 @@ export async function handleCompletionPayload(
         compactType,
         logger,
         usageEndpoint: dispatchOptions.usageEndpoint,
+        ...continuationOptions,
       },
     )
   }
@@ -237,6 +243,7 @@ export async function handleCompletionPayload(
       compactType,
       logger,
       usageEndpoint: dispatchOptions.usageEndpoint,
+      ...continuationOptions,
     },
   )
 }
