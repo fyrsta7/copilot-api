@@ -3,10 +3,17 @@ import { describe, expect, test } from "bun:test"
 import { resolveUndiciTransportTimeouts } from "~/lib/timeout-dispatcher"
 import type { AnthropicMessagesPayload } from "~/lib/types/anthropic"
 import { appendTrailingAssistantContinuationMessage } from "~/routes/messages/preprocess"
+import type { ResponsesPayload } from "~/lib/types/responses"
 import {
+  markMessagesReasoningId,
   resolveToolDescriptor,
   translateResponsesToMessages,
 } from "~/routes/responses/messages-translation"
+import {
+  filterReasoningForTransport,
+  normalizeSyntheticFunctionCallOutputs,
+} from "~/routes/responses/utils"
+import { buildCodexResponsesWebSocketPayload } from "~/services/codex/create-responses"
 
 describe("stable-2.6.24 custom fixes", () => {
   test("resolveUndiciTransportTimeouts keeps Undici socket timeouts above configured lifecycle limits", () => {
@@ -204,5 +211,232 @@ describe("stable-2.6.24 custom fixes", () => {
     }
     expect(appendTrailingAssistantContinuationMessage(gptPayload)).toBe(false)
     expect(gptPayload.messages).toHaveLength(2)
+  })
+
+  test("filterReasoningForTransport isolates Codex, Copilot, and Messages encrypted reasoning bidirectionally", () => {
+    const makeInput = (): ResponsesPayload["input"] => [
+      {
+        id: "rs_codex_1",
+        type: "reasoning",
+        summary: [],
+        encrypted_content: "gAAAAABp0codexFernetTokenExample==",
+      },
+      {
+        id: "rs_copilot_1",
+        type: "reasoning",
+        summary: [],
+        encrypted_content: "Aany7W6wCopilotEncryptedBlobExample",
+      },
+      {
+        id: markMessagesReasoningId("rs_msg_1"),
+        type: "reasoning",
+        summary: [],
+        encrypted_content: "claude-or-gemini-signature",
+      },
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "Continue" }],
+      },
+    ]
+
+    const copilotPayload: ResponsesPayload = {
+      model: "gpt-6.2-sol",
+      input: makeInput(),
+    }
+    filterReasoningForTransport(copilotPayload, false, "copilot-responses")
+    expect(
+      Array.isArray(copilotPayload.input) ?
+        copilotPayload.input
+          .filter((item) => item.type === "reasoning")
+          .map((item) => item.id)
+      : [],
+    ).toEqual(["rs_copilot_1"])
+
+    const codexPayload: ResponsesPayload = {
+      model: "gpt-6.2-sol",
+      input: makeInput(),
+    }
+    filterReasoningForTransport(codexPayload, false, "codex-responses")
+    expect(
+      Array.isArray(codexPayload.input) ?
+        codexPayload.input
+          .filter((item) => item.type === "reasoning")
+          .map((item) => item.id)
+      : [],
+    ).toEqual(["rs_codex_1"])
+
+    const messagesPayload: ResponsesPayload = {
+      model: "gemini-4-neon",
+      input: makeInput(),
+    }
+    filterReasoningForTransport(messagesPayload, true)
+    expect(
+      Array.isArray(messagesPayload.input) ?
+        messagesPayload.input
+          .filter((item) => item.type === "reasoning")
+          .map((item) => item.id)
+      : [],
+    ).toEqual([markMessagesReasoningId("rs_msg_1")])
+  })
+
+  test("buildCodexResponsesWebSocketPayload strips foreign Copilot and Messages reasoning even when instructions are present", () => {
+    const wsPayload = buildCodexResponsesWebSocketPayload({
+      model: "gpt-6.2-sol",
+      instructions: "Follow instructions.",
+      stream: true,
+      input: [
+        {
+          id: "rs_codex_ok",
+          type: "reasoning",
+          summary: [],
+          encrypted_content: "gAAAAABp0codexValidToken==",
+        },
+        {
+          id: "rs_copilot_foreign",
+          type: "reasoning",
+          summary: [],
+          encrypted_content: "bbG1foreignCopilotBlob79o=",
+        },
+        {
+          id: markMessagesReasoningId("rs_messages_foreign"),
+          type: "reasoning",
+          summary: [],
+          encrypted_content: "gAAAAABspoofedMessagesId==",
+        },
+        {
+          type: "message",
+          role: "user",
+          content: [{ type: "input_text", text: "Hi" }],
+        },
+      ],
+    })
+
+    expect(Array.isArray(wsPayload.input)).toBe(true)
+    if (Array.isArray(wsPayload.input)) {
+      expect(
+        wsPayload.input
+          .filter((item) => item.type === "reasoning")
+          .map((item) => item.id),
+      ).toEqual(["rs_codex_ok"])
+    }
+  })
+
+  test("normalizeSyntheticFunctionCallOutputs and translateResponsesToMessages handle ambient outputs without call_id", () => {
+    const payload = {
+      model: "gemini-4-neon",
+      input: [
+        {
+          type: "function_call_output",
+          namespace: "agent",
+          name: "browser_tabs",
+          output: '<in-app-browser-context count="0"/>',
+        },
+        {
+          type: "function_call_output",
+          namespace: "agent",
+          name: "codex_apps_open_page",
+          output: "Page body text",
+        },
+        {
+          type: "function_call_output",
+          namespace: "codex_app",
+          name: "send_message_to_thread",
+          output: "Cross-thread ping",
+        },
+        {
+          type: "function_call_output",
+          namespace: "agent",
+          name: "codex_apps_selected_page_part_1_of_1",
+          output: [{ type: "input_text", text: "Selected page chunk" }],
+        },
+        {
+          type: "function_call_output",
+          call_id: "call_real_1",
+          output: "real tool result",
+        },
+        {
+          type: "message",
+          role: "user",
+          content: [{ type: "input_text", text: "Answer me" }],
+        },
+      ],
+    } as unknown as ResponsesPayload
+
+    const clonedForDirectTranslation = structuredClone(payload)
+    const count = normalizeSyntheticFunctionCallOutputs(payload)
+    expect(count).toBe(4)
+    expect(payload.input).toEqual([
+      {
+        type: "message",
+        role: "user",
+        content: [
+          { type: "input_text", text: '<in-app-browser-context count="0"/>' },
+        ],
+      },
+      {
+        type: "message",
+        role: "user",
+        content: [
+          {
+            type: "input_text",
+            text: "<external_codex_apps_open_page>Page body text</external_codex_apps_open_page>",
+          },
+        ],
+      },
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "Cross-thread ping" }],
+      },
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "Selected page chunk" }],
+      },
+      {
+        type: "function_call_output",
+        call_id: "call_real_1",
+        output: "real tool result",
+      },
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "Answer me" }],
+      },
+    ])
+
+    const directTranslated = translateResponsesToMessages(
+      clonedForDirectTranslation,
+      { model: "gemini-4-neon" },
+    )
+    const userText = directTranslated.messagesPayload.messages
+      .flatMap((m) =>
+        m.role === "user" && Array.isArray(m.content) ? m.content : [],
+      )
+      .filter((b) => b.type === "text")
+      .map((b) => b.text)
+      .join("\n")
+    expect(userText).toContain('<in-app-browser-context count="0"/>')
+    expect(userText).toContain(
+      "<external_codex_apps_open_page>Page body text</external_codex_apps_open_page>",
+    )
+    expect(userText).toContain("Cross-thread ping")
+    expect(userText).toContain("Selected page chunk")
+
+    expect(() =>
+      translateResponsesToMessages(
+        {
+          model: "gemini-4-neon",
+          input: [
+            {
+              type: "function_call_output",
+              output: "missing call_id and no ambient namespace",
+            },
+          ],
+        },
+        { model: "gemini-4-neon" },
+      ),
+    ).toThrow("function_call_output.call_id is required")
   })
 })

@@ -22,8 +22,15 @@ import {
   resolveSupportedReasoningEffort,
   type ResponsesReasoningEffort,
 } from "~/lib/reasoning-effort"
+import {
+  isCompatibleNativeReasoningForTarget,
+  normalizeSyntheticFunctionCallOutputs,
+  type ResponsesReasoningTarget,
+} from "~/lib/responses-compat"
 
 import { isMessagesReasoningId } from "./messages-translation"
+
+export { normalizeSyntheticFunctionCallOutputs, type ResponsesReasoningTarget }
 
 export const RESPONSES_ENDPOINT = "/responses"
 export const RESPONSES_WS_ENDPOINT = "ws:/responses"
@@ -328,8 +335,7 @@ const isResponseInputMessage = (
 const isResponseFunctionCallOutputItem = (
   item: ResponseInputItem,
 ): item is
-  | ResponseCustomToolCallOutputItem
-  | ResponseFunctionCallOutputItem => {
+  ResponseCustomToolCallOutputItem | ResponseFunctionCallOutputItem => {
   return (
     typeof item === "object"
     && item !== null
@@ -390,12 +396,19 @@ const createCompactionContextManagement = (
 export const filterReasoningForTransport = (
   payload: ResponsesPayload,
   useMessagesFallback: boolean,
+  target: ResponsesReasoningTarget = "provider-responses",
 ): void => {
   if (!Array.isArray(payload.input)) return
 
   payload.input = payload.input.filter((item) => {
     if (item.type !== "reasoning") return true
-    return isMessagesReasoningId(item.id) === useMessagesFallback
+    if (useMessagesFallback) {
+      return isMessagesReasoningId(item.id)
+    }
+    if (isMessagesReasoningId(item.id)) {
+      return false
+    }
+    return isCompatibleNativeReasoningForTarget(item, target)
   })
 }
 

@@ -33,6 +33,7 @@ import {
   applyResponsesApiContextManagement,
   compactInputByLatestCompaction,
   filterReasoningForTransport,
+  normalizeSyntheticFunctionCallOutputs,
 } from "~/routes/responses/utils"
 import { handleResponsesViaMessages } from "~/routes/responses/messages-handler"
 import { getCodexTaskTitleModel } from "~/routes/responses/task-title"
@@ -117,6 +118,7 @@ export async function handleProviderResponsesForProvider(
   }
 
   if (shouldFallbackToMessages(c, payload.model, effectiveType)) {
+    normalizeSyntheticFunctionCallOutputs(payload)
     filterReasoningForTransport(payload, true)
     return await handleResponsesViaMessages(c, {
       payload,
@@ -137,7 +139,11 @@ export async function handleProviderResponsesForProvider(
     )
   }
 
-  filterReasoningForTransport(payload, false)
+  filterReasoningForTransport(
+    payload,
+    false,
+    providerConfig.name === "codex" ? "codex-responses" : "provider-responses",
+  )
 
   const model =
     providerConfig.name === "codex" ?
@@ -158,6 +164,7 @@ export async function handleProviderResponsesForProvider(
   }
 
   if (providerConfig.name !== "codex") {
+    normalizeSyntheticFunctionCallOutputs(payload)
     stripUnsupportedProviderResponsesInputFields(payload)
   }
 

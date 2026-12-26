@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 
 import { compactTextOnlyGuard } from "~/lib/compact"
 import { requestContext } from "~/lib/request-context"
+import { convertSyntheticFunctionCallOutputToMessage } from "~/lib/responses-compat"
 import type {
   AnthropicAssistantContentBlock,
   AnthropicAssistantMessage,
@@ -635,6 +636,20 @@ function translateInputItems(
       }
       case "function_call_output":
       case "custom_tool_call_output": {
+        const syntheticMessage =
+          type === "function_call_output" ?
+            convertSyntheticFunctionCallOutputToMessage(item)
+          : null
+        if (syntheticMessage) {
+          translateInputMessage(
+            syntheticMessage,
+            messages,
+            system,
+            userMessageSeen,
+          )
+          userMessageSeen = true
+          break
+        }
         appendUserBlock(messages, {
           type: "tool_result",
           tool_use_id: requireStringField(item, "call_id", type),
@@ -1153,8 +1168,7 @@ function translateStopReason(stopReason: AnthropicResponse["stop_reason"]): {
 function translateReasoningEffort(
   effort: Reasoning["effort"],
 ):
-  | NonNullable<AnthropicMessagesPayload["output_config"]>["effort"]
-  | undefined {
+  NonNullable<AnthropicMessagesPayload["output_config"]>["effort"] | undefined {
   if (effort === "minimal") return "low"
   if (
     effort === "low"

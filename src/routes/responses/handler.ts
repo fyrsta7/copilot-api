@@ -51,6 +51,7 @@ import {
   getResponsesRequestOptions,
   normalizeInputImageDetails,
   normalizeResponsesReasoningEffort,
+  normalizeSyntheticFunctionCallOutputs,
   sanitizeOversizedInputImages,
   sanitizeUnsupportedInputFields,
 } from "./utils"
@@ -129,6 +130,14 @@ export const handleResponses = async (c: Context) => {
   }
   const responsesTransport = getResponsesTransportForModel(selectedModel)
 
+  const normalizedSyntheticOutputCount =
+    normalizeSyntheticFunctionCallOutputs(payload)
+  if (normalizedSyntheticOutputCount > 0) {
+    logger.debug(
+      `Normalized ${normalizedSyntheticOutputCount} synthetic function_call_output item(s) without call_id`,
+    )
+  }
+
   const useMessagesFallback = shouldFallbackToMessages(
     c,
     payload.model,
@@ -162,7 +171,7 @@ export const handleResponses = async (c: Context) => {
     )
   }
 
-  filterReasoningForTransport(payload, false)
+  filterReasoningForTransport(payload, false, "copilot-responses")
 
   const recordUsage = createCopilotTokenUsageRecorder({
     endpoint: "responses",

@@ -18,6 +18,7 @@ import {
   isResponsesApiWebSocketEnabled as isConfiguredResponsesApiWebSocketEnabled,
 } from "~/lib/config"
 import { HTTPError } from "~/lib/error"
+import { isCompatibleNativeReasoningForTarget } from "~/lib/responses-compat"
 import { state } from "~/lib/state"
 import {
   createPooledWebSocketStream,
@@ -352,6 +353,19 @@ const normalizeCodexResponsesPayload = (
   delete normalizedPayload.top_p
   delete normalizedPayload.max_output_tokens
   delete normalizedPayload.metadata
+
+  if (Array.isArray(normalizedPayload.input)) {
+    normalizedPayload.input = normalizedPayload.input.filter(
+      (item) =>
+        !(
+          typeof item === "object"
+          && item !== null
+          && item.type === "reasoning"
+          && typeof item.id === "string"
+          && item.id.endsWith("__a1")
+        ) && isCompatibleNativeReasoningForTarget(item, "codex-responses"),
+    )
+  }
 
   if (
     (typeof normalizedPayload.instructions === "string"
